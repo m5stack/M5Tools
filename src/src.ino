@@ -38,6 +38,45 @@ uint32_t prevSel, currentSel;
 int tlsc6x_tp_dect(void);     // M5Tough TouchPanel updater
 void ft6336_fw_updater(void); // M5Core2 TouchPanel updater
 
+
+#if M5TOOLS_TARGET_ESP32C5
+static bool disableRtcBackupCharge(void)
+{
+  static constexpr uint8_t rtc_addr = 0x32;
+  static constexpr uint8_t ctrl1_reg = 0x1F;
+  static constexpr uint8_t ctrl1_ini_en = 1 << 4;
+  static constexpr uint8_t ctrl1_chg_en = 1 << 5;
+  static constexpr uint32_t i2c_freq = 400000;
+
+  auto& i2c = M5.In_I2C;
+  uint8_t ctrl1 = 0;
+  if (!i2c.readRegister(rtc_addr, ctrl1_reg, &ctrl1, 1, i2c_freq))
+  {
+    ESP_LOGE("main", "RTC CTRL1 read failed");
+    return false;
+  }
+
+  const uint8_t before = ctrl1;
+  ctrl1 = (ctrl1 | ctrl1_ini_en) & ~ctrl1_chg_en;
+  if (!i2c.writeRegister8(rtc_addr, ctrl1_reg, ctrl1, i2c_freq))
+  {
+    ESP_LOGE("main", "RTC backup charge disable failed");
+    return false;
+  }
+
+  uint8_t verify = 0;
+  if (!i2c.readRegister(rtc_addr, ctrl1_reg, &verify, 1, i2c_freq)
+      || (verify & ctrl1_chg_en))
+  {
+    ESP_LOGE("main", "RTC backup charge verify failed: CTRL1=0x%02X", verify);
+    return false;
+  }
+
+  ESP_LOGI("main", "RTC backup charge disabled: CTRL1 0x%02X -> 0x%02X", before, verify);
+  return true;
+}
+#endif
+
 void drawBackground(void)
 {
   prevSel = -1;
@@ -75,6 +114,7 @@ void setup(void)
   cfg.internal_spk = false;
   M5.begin(cfg);
   ESP_LOGI("main", "M5.begin done board=%d", M5.getBoard());
+  disableRtcBackupCharge();
 #else
   M5.begin();//
 #endif
